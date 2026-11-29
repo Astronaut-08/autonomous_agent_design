@@ -1,4 +1,7 @@
 import json
+from datetime import datetime
+from pathlib import Path
+
 from langchain_core.tools import tool
 from menu_data import (
     AllergenType, DietaryTagType, CategoryType,
@@ -6,9 +9,11 @@ from menu_data import (
 )
 from schema import (
     SearchItemsInput, ItemDetailsInput, CheckAvailabilityInput,
-    CalculateOrderInput, OrderLine
+    CalculateOrderInput, OrderLine, PlaceOrderInput
 )
+from knowledge import search_knowledge
 
+ORDERS_PATH = Path(__file__).parent / 'orders.json'
 
 def _json(data: dict) -> str:
     return json.dumps(data, ensure_ascii=False)
@@ -187,24 +192,44 @@ def calculate_order(items: list[OrderLine]) -> str:
     })
 
 # ── Ризиковий tool ───────────────────────────────────────────────
-@tool
-def book_hotel(hotel_name: str, check_in: str, nights: int, total_cost: float) -> str:
-  """Забронювати готель (РИЗИКОВА ДІЯ — потребує підтвердження).
+@tool(args_schema=PlaceOrderInput)
+def place_order(items: list[OrderLine], customer_name: str, table_number: int) -> str:
+    """Оформити замовлення та передати його на кухню (РИЗИКОВА ДІЯ, потребує підтвердження).
 
-  Args:
-    hotel_name: Назва готелю.
-    check_in: Дата заїзду (YYYY-MM-DD).
-    nights: Кількість ночей.
-    total_cost: Загальна вартість (EUR).
-  """
-  return f'Заброньовано: {hotel_name}, {check_in}, {nights} ночей, {total_cost} EUR'
+    Використовуйте ТІЛЬКИ коли клієнт прямо просить оформити/зробити замовлення
+    і відомі позиції, ім'я клієнта та номер столика. Щоб лише дізнатися суму,
+    використовуйте calculate_order.
+    """
+    lines = [l if isinstance(l, OrderLine) else OrderLine(**l) for l in items]
+    quote = json.loads(calculate_order.invoke({"items": [l.model_dump() for l in lines]}))
+    if "error" in quote:
+        return _json(quote)
+
+    orders = json.loads(ORDERS_PATH.read_text(encoding="utf-8")) if ORDERS_PATH.exists() else []
+    order = {
+        "order_id": f"ORD-{len(orders) + 1:03d}",
+        "customer_name": customer_name,
+        "table_number": table_number,
+        "lines": quote["lines"],
+        "total": quote["total"],
+        "currency": quote["currency"],
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    ORDERS_PATH.write_text(
+        json.dumps([*orders, order], ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return _json({"status": "placed", **order})
 
 
-TOOLS = [search_items, get_item_details, check_availability, calculate_order]
+TOOLS = [search_items, get_item_details, check_availability, calculate_order, search_knowledge, place_order]
+TOOLS_BY_NAME = {t.name: t for t in TOOLS}
+RISKY_TOOLS = {"place_order"}  # виконуються лише після підтвердження людини
+
+VALIDATION_ERROR = "Невалідні параметри виклику"
 
 def _format_validation_error(e) -> str:
     parts = [f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}" for err in e.errors()]
-    return "Невалідні параметри виклику, виправте та повторіть: " + "; ".join(parts)
+    return f"{VALIDATION_ERROR}, виправте та повторіть: " + "; ".join(parts)
 
 for t in TOOLS:
     t.handle_validation_error = _format_validation_error

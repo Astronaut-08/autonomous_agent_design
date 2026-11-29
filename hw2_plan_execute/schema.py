@@ -1,4 +1,5 @@
-from typing import TypedDict, Annotated
+import json
+from typing import TypedDict, Annotated, Literal
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 from menu_data import (
@@ -7,13 +8,34 @@ from menu_data import (
 )
 
 
-# State (з Завдання 1 — повторюємо для зручності)
+# ── State ────────────────────────────────────────────────────────
 class PlanExecuteState(TypedDict):
     messages: Annotated[list, add_messages]
-    step_count: int
-    final_response: dict | None
-    stop_reason: str | None 
-    formatter_fallback: bool | None
+    plan: list[str]              # список кроків
+    current_step: int            # поточний крок (0-indexed)
+    results: list[str]           # результати виконаних кроків
+    completed: bool
+    pending_action: dict | None  # ризикова дія, що чекає на підтвердження
+    final_answer: str
+
+class Plan(BaseModel):
+    '''План виконання завдання'''
+    goal: str = Field(description='Головна ціль задачі')
+    steps: list[str] = Field(
+        min_length=1,
+        description='Список кроків. Кожен крок це, що зробити і який інструмент використати'
+    )
+
+class ReplaceDecision(BaseModel):
+    '''Рішення: продовжити, перепланувати чи завершити'''
+    action: Literal["continue", "replan", "finish"] = Field(
+        description="continue=виконати наступний крок, replan=змінити залишок плану, finish=завершити"
+    )
+    updated_steps: list[str] | None = Field(
+        default=None,
+        description="Нові кроки замість ще НЕ виконаних (тільки якщо action=replan)",
+    )
+    reasoning: str = Field(description="Коротке пояснення рішення")
 
 class StrictModel(BaseModel):
     """Базова модель яка забороняє додаткові поля для LMM"""
@@ -70,6 +92,19 @@ class SearchItemsInput(StrictModel):
         description='Максимальна кількість позицій у результаті.'
     )
  
+    @field_validator("dietary_tags", "exclude_allergens", mode="before")
+    @classmethod
+    def wrap_single_value(cls, v):
+        """Локальні моделі часто передають "dairy" замість ["dairy"]."""
+        if isinstance(v, str) and not v.strip().startswith("["):
+            return [v.strip()]
+        if isinstance(v, str):
+            try:
+                return json.loads(v)
+            except json.JSONDecodeError:
+                return v
+        return v
+
     @field_validator("query")
     @classmethod
     def clean_query(cls, v: str | None) -> str | None:
@@ -149,3 +184,12 @@ class CalculateOrderInput(StrictModel):
                 f"Для {', '.join(too_many)} сумарна кількість перевищує {MAX_QTY_PER_ITEM}."
             )
         return [OrderLine(item_id=i, quantity=q) for i, q in totals.items()]
+
+class PlaceOrderInput(CalculateOrderInput):
+    '''Параметри оформлення замовлення (ризикова дія)'''
+    customer_name: str = Field(min_length=1, max_length=60, description="Ім'я клієнта.")
+    table_number: int = Field(ge=1, le=50, description="Номер столика.")
+
+class SearchKnowlegdeInput(StrictModel):
+    '''Параметри пошуку в базі знань'''
+    query: str = Field(min_length=2, description="Пошуковий запит звичайною мовою.")

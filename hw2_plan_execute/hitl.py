@@ -1,86 +1,69 @@
-from langgraph.types import interrupt, Command
-from langchain_core.messages import AIMessage
-from langchain_ollama import ChatOllama
+import json
 
-llm = ChatOllama(model='gemini-3.8-flash') # для Gemini 3 temperature залишаємо за замовчуванням (1.0)
+from langgraph.types import interrupt
+from langchain_core.messages import AIMessage
+from pydantic import ValidationError
+
+from schema import PlanExecuteState
+from tools import TOOLS_BY_NAME, calculate_order
+
+
+def validate_args(tool_name: str, args: dict) -> tuple[dict | None, str | None]:
+    """Повертає (нормалізовані аргументи, None) або (None, текст помилки)."""
+    try:
+        model = TOOLS_BY_NAME[tool_name].args_schema.model_validate(args) # type: ignore
+    except ValidationError as e:
+        return None, "; ".join(
+            f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}" for err in e.errors()
+        )
+    return model.model_dump(), None
+
+
+def describe_action(tool_name: str, args: dict) -> dict:
+    """Те, що бачить людина перед рішенням."""
+    quote = json.loads(calculate_order.invoke({"items": args["items"]}))
+    return {
+        "action": tool_name,
+        "args": args,
+        "quote": quote,
+        "message": "Підтвердіть ризикову дію: замовлення піде на кухню.",
+    }
+
+def step_update(state: PlanExecuteState, result: str) -> dict:
+    """Записати результат поточного кроку та перейти до наступного."""
+    number = len(state["results"]) + 1
+    return {
+        "current_step": state["current_step"] + 1,
+        "results": [*state["results"], f"Крок {number}: {result}"],
+        "messages": [AIMessage(content=f"Крок {number}: {result}")],
+    }
+
 
 # ── Executor з HITL ──────────────────────────────────────────────
-RISKY_TOOLS = {'book_hotel'} # Набір ризикових tools
+def approval_node(state: PlanExecuteState) -> dict:
+    """Зупиняє граф і чекає на approve / reject / edit."""
+    pending: dict = state["pending_action"] # type: ignore
+    name, args = pending["tool"], pending["args"]
 
-def executor_with_hitl(state: PlanExecuteState) -> dict:
-  """Executor з interrupt для ризикових tools."""
-  step_idx = state['current_step']
-  plan = state['plan']
+    decision = interrupt(describe_action(name, args))
 
-  if step_idx >= len(plan):
-    return {'completed': True}
-
-  current_step = plan[step_idx]
-  llm_with_tools = llm.bind_tools(tools + [book_hotel])
-  response = llm_with_tools.invoke(
-    f'Виконай крок: {current_step}\nРезультати: {state["results"]}'
-  )
-
-  # Перевірити, чи tool ризиковий
-  if hasattr(response, 'tool_calls') and response.tool_calls:
-    for tc in response.tool_calls:
-      if tc['name'] in RISKY_TOOLS:
-        # ── INTERRUPT: зупинити для підтвердження ────────
-        approval = interrupt({
-          'action': tc['name'],
-          'args': tc['args'],
-          'message': (
-            f'Підтвердіть ризикову дію:\n'
-            f'Tool: {tc["name"]}\n'
-            f'Параметри: {tc["args"]}'
-          ),
-        })
-
-        if isinstance(approval, dict) and approval.get('approved'):
-          # Виконати tool після підтвердження
-          tool_fn = tools_by_name.get(tc['name'], book_hotel)
-          result = tool_fn.invoke(tc['args'])
-          # Повертаємо результат tool, НЕ перезаписуємо response.content
-          return {
-            'current_step': step_idx + 1,
-            'results': [*state['results'], f'Крок {step_idx+1}: {tc["name"]}: {result}'],
-            'messages': [AIMessage(content=f'Крок {step_idx+1}: {result}')],
-          }
+    # Безпечний варіант за замовчуванням: усе незрозуміле = відхилення.
+    kind = decision.get("action") if isinstance(decision, dict) else None
+    if kind is None and isinstance(decision, dict) and decision.get("approved") is True:
+        kind = "edit" if decision.get("args") else "approve"  
+    if kind == "edit":
+        args, error = validate_args(name, {**args, **(decision.get("args") or {})})
+        if error:
+            result = f"{name}: НЕ виконано, невалідні змінені параметри: {error}"
         else:
-          result = f'Відхилено оператором: {approval.get("reason", "") if isinstance(approval, dict) else ""}'
-          return {
-            'current_step': step_idx + 1,
-            'results': [*state['results'], f'Крок {step_idx+1}: {result}'],
-            'messages': [AIMessage(content=result)],
-          }
+            output = TOOLS_BY_NAME[name].invoke(args) # type: ignore
+            result = f"{name} (параметри змінені, це остаточна версія): {output}"
+    elif kind == "approve":
+        result = f"{name} (підтверджено): {TOOLS_BY_NAME[name].invoke(args)}"
+    else:
+        reason = decision.get("reason", "") if isinstance(decision, dict) else ""
+        result = f"{name}: ВІДХИЛЕНО, дію не виконано. Причина: {reason or 'не вказана'}"
 
-  result = response.text
-  return {
-    'current_step': step_idx + 1,
-    'results': [*state['results'], f'Крок {step_idx+1}: {result}'],
-    'messages': [AIMessage(content=f'Крок {step_idx+1}: {result}')],
-  }
-
-from langgraph.types import Command
-
-# ── Запуск агента (зупиниться на interrupt) ──────────────────────
-config = {'configurable': {'thread_id': 'hitl-demo'}}
-
-# Компілюємо з checkpointer (обов'язково для HITL!)
-app_hitl = graph.compile(checkpointer=saver)
-
-# Запуск — агент зупиниться при виклику ризикового tool
-# result = app_hitl.invoke(initial_state, config=config)
-
-# ── Людина вирішує ───────────────────────────────────────────────
-# Показати деталі: result['__interrupt__'] (або app_hitl.get_state(config).tasks)
-# Людина натискає "Approve" або "Reject"
-
-# Approve:
-# app_hitl.invoke(Command(resume={'approved': True}), config=config)
-
-# Reject:
-# app_hitl.invoke(
-#  Command(resume={'approved': False, 'reason': 'Занадто дорого'}),
-#  config=config,
-# )
+    if pending.get("prior_results"):
+        result = f"{pending['prior_results']}\n{result}"
+    return {**step_update(state, result), "pending_action": None}
