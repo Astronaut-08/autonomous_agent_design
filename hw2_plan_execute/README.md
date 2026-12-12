@@ -50,10 +50,6 @@ flowchart LR
 3. **Agentic RAG.** Модель сама обирає між `search_knowledge` (довідка), `search_items` (меню) і `calculate_order` (сума) за описами tools.
 4. **HITL.** Resume: `{"action": "approve"}`, `{"action": "reject", "reason": "..."}`, `{"action": "edit", "args": {"table_number": 7}}`. Замовлення записується в `orders.json` лише після approve або edit.
 
-## Відмінність від прикладу в умові
-
-`interrupt()` винесено з executor в окремий вузол `approval`. Після resume LangGraph перезапускає вузол з початку, тому в прикладі LLM викликалася б удруге і могла б виконати не ті параметри, які підтвердила людина.
-
 ## Особливості та обмеження
 
 - Локальна модель `qwen3` інколи додає зайві фільтри пошуку або неправильно підсумовує результати.

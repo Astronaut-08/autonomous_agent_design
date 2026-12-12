@@ -1,0 +1,35 @@
+{
+  "products": [
+    {"id": "H001", "name": "Xiaomi Redmi Buds 5 Pro", "brand": "Xiaomi", "category": "headphones", "type": "TWS", "anc": true, "codec": "LDAC/AAC/SBC", "battery_h": 10, "base_price": 2100, "weight_kg": 0.1},
+    {"id": "H002", "name": "Soundcore Space One", "brand": "Anker", "category": "headphones", "type": "over-ear", "anc": true, "codec": "LDAC/AAC/SBC", "battery_h": 40, "base_price": 2700, "weight_kg": 0.4},
+    {"id": "H003", "name": "JBL Tune 770NC", "brand": "JBL", "category": "headphones", "type": "over-ear", "anc": true, "codec": "AAC/SBC", "battery_h": 44, "base_price": 2900, "weight_kg": 0.25},
+    {"id": "H004", "name": "Sony WH-CH520", "brand": "Sony", "category": "headphones", "type": "on-ear", "anc": false, "codec": "AAC/SBC", "battery_h": 50, "base_price": 1800, "weight_kg": 0.15},
+    {"id": "H005", "name": "Realme Buds Air 6", "brand": "Realme", "category": "headphones", "type": "TWS", "anc": true, "codec": "LDAC/AAC/SBC", "battery_h": 7, "base_price": 1700, "weight_kg": 0.1},
+    {"id": "H006", "name": "Sony WF-C700N", "brand": "Sony", "category": "headphones", "type": "TWS", "anc": true, "codec": "AAC/SBC", "battery_h": 7.5, "base_price": 3400, "weight_kg": 0.1},
+    {"id": "H007", "name": "Baseus Bowie WM02", "brand": "Baseus", "category": "headphones", "type": "TWS", "anc": false, "codec": "AAC/SBC", "battery_h": 5, "base_price": 650, "weight_kg": 0.1},
+    {"id": "L001", "name": "Lenovo IdeaPad Slim 3", "brand": "Lenovo", "category": "laptops", "type": "laptop", "anc": false, "codec": "", "battery_h": 8, "base_price": 28000, "weight_kg": 1.6}
+  ],
+  "stores": ["Rozetka", "Comfy", "Foxtrot", "Allo"],
+  "store_markup": {"Rozetka": 1.00, "Comfy": 1.03, "Foxtrot": 1.02, "Allo": 0.98},
+  "stock": {
+    "H001": {"Rozetka": 12, "Comfy": 3, "Foxtrot": 0, "Allo": 5},
+    "H002": {"Rozetka": 4, "Comfy": 0, "Foxtrot": 2, "Allo": 0},
+    "H003": {"Rozetka": 0, "Comfy": 0, "Foxtrot": 0, "Allo": 0},
+    "H004": {"Rozetka": 20, "Comfy": 8, "Foxtrot": 5, "Allo": 9},
+    "H005": {"Rozetka": 7, "Comfy": 0, "Foxtrot": 0, "Allo": 2},
+    "H006": {"Rozetka": 2, "Comfy": 1, "Foxtrot": 0, "Allo": 0},
+    "H007": {"Rozetka": 30, "Comfy": 0, "Foxtrot": 0, "Allo": 25},
+    "L001": {"Rozetka": 3, "Comfy": 2, "Foxtrot": 1, "Allo": 0}
+  },
+  "shipping": {
+    "base_by_city": {"Київ": 60, "Львів": 70, "Одеса": 80, "Харків": 80, "Дніпро": 80},
+    "default": 100,
+    "per_kg": 25,
+    "free_from": 2500
+  },
+  "promo_codes": {
+    "WELCOME5": {"type": "percent", "value": 5},
+    "AUDIO10": {"type": "percent", "value": 10},
+    "MINUS150": {"type": "fixed", "value": 150}
+  }
+}
